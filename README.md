@@ -1,11 +1,11 @@
 # DHT11 Temperature & Humidity Sensor Library
 
-A robust, production-ready DHT11 sensor library for Raspberry Pi Pico (RP2040/RP2350) with optional FreeRTOS support.
+A robust, production-ready DHT11 sensor library for Raspberry Pi Pico (RP2040/RP2350) that works with or without FreeRTOS.
 
 ## Features
 
 - ✅ **Configurable GPIO pin** - Connect DHT11 to any GPIO pin
-- ✅ **FreeRTOS compatible** - Automatically detects and uses FreeRTOS when available
+- ✅ **FreeRTOS compatible** - Works with or without FreeRTOS (via the Pico SDK time interop)
 - ✅ **Bare-metal support** - Works without RTOS
 - ✅ **Accurate timing** - Uses `time_us_64()` for precise timeout detection
 - ✅ **Sampling interval enforcement** - Prevents reads faster than DHT11's 2-second minimum
@@ -208,22 +208,19 @@ The library defines several timing constants that can be modified if needed:
 #define DHT_STABILIZE_DELAY_US 100      // Pin stabilization delay
 #define DHT_START_SIGNAL_US 20000       // Start signal duration (20ms)
 #define DHT_HIGH_PULSE_US 30            // High pulse duration
-#define DHT_BIT_SAMPLE_TIME_US 35       // Bit sampling time
-#define DHT_TIMEOUT_US 20000            // Timeout for operations
+#define DHT_BIT_THRESHOLD_US 50         // Pulse width that separates a 0 from a 1
+#define DHT_TIMEOUT_US 500             // Per-phase timeout (real phases last ~80us)
 #define DHT_MIN_SAMPLING_INTERVAL_US 2000000  // Minimum 2 seconds between reads
 ```
 
-### FreeRTOS Detection
+### FreeRTOS Compatibility
 
-The library automatically detects FreeRTOS by checking for `FREERTOS_CONFIG_H`:
+The library has no FreeRTOS dependency and no RTOS-specific code. Its failure
+path calls the SDK's `sleep_ms()`, which behaves correctly in every
+configuration:
 
-```c
-#ifdef FREERTOS_CONFIG_H
-    // FreeRTOS is available
-#else
-    // Bare-metal mode
-#endif
-```
+- **FreeRTOS with the Pico SDK time interop** (`configSUPPORT_PICO_TIME_INTEROP 1` in `FreeRTOSConfig.h`): `sleep_ms()` blocks the calling task at the FreeRTOS level, so other tasks keep running.
+- **Bare-metal, or before the scheduler starts**: `sleep_ms()` busy-waits.
 
 No configuration needed - it just works!
 
@@ -292,7 +289,8 @@ The DHT11 uses a custom single-wire protocol:
 
 During data reading, interrupts are disabled to ensure accurate timing:
 - Uses `save_and_disable_interrupts()` / `restore_interrupts()`
-- Critical section duration: ~5ms
+- Critical section duration: ~5ms on a good read; a missing or stuck sensor
+  aborts within ~500us per phase
 - Required for microsecond-level timing precision
 
 ## License
@@ -309,7 +307,15 @@ Improvements and bug reports welcome! Key areas for contribution:
 
 ## Version History
 
-### v1.1.0 (Current)
+### v1.2.0 (Current)
+- ✅ Pulse-width bit decoding: measures each bit's high time against a 50us
+  threshold, tolerating slow rise times that fixed-point sampling misread
+- ✅ Per-phase timeout cut from 20ms to 500us, so a missing or stuck sensor
+  aborts the interrupts-disabled section within ~1.5ms instead of tens of ms
+- ✅ Removed the never-compiling FreeRTOS auto-detection branch; sleep_ms()
+  already blocks correctly in FreeRTOS tasks via the Pico SDK time interop
+
+### v1.1.0
 - ✅ Configurable GPIO pin support
 - ✅ Minimum sampling interval enforcement
 - ✅ Improved timeout implementation with `time_us_64()`
